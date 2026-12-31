@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 90% 0,#154e57,transparent 56%),#09172b;color:#fdf7e7;font:17px/1.45 system-ui;min-height:100vh}main{max-width:1150px;margin:auto;padding:3vw}header,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:24px}b,strong{color:#ffda87}header b{letter-spacing:3px}small,p{color:#b6ccdd}h1,h2{line-height:1.14;margin:16px 0}h1{font:clamp(44px,7vw,92px)/1 Georgia;letter-spacing:-2px}h2{font-size:clamp(22px,3vw,38px)}button,input,select{font:inherit;font-weight:650;color:inherit;background:#203953;border:1px solid #ffffff26;border-radius:14px;padding:13px 17px;max-width:100%;touch-action:manipulation}button{cursor:pointer}button:hover:enabled{filter:brightness(1.23)}button:disabled{opacity:.42;cursor:default}.go{background:#ffda87;color:#192636}.yes{background:#82edcb;color:#082a29}.no{color:#ffa493}.box,article{background:#10253eeb;border:1px solid #cdeaff24;border-radius:24px;padding:clamp(16px,3vw,36px);margin:16px 0}.home{max-width:650px;margin:6vh auto;text-align:center}.home input,.home button{width:100%;margin:5px 0}.sky{font:56px Georgia;color:#ffda87;letter-spacing:10px}.grid{display:grid;grid-template-columns:2.2fr repeat(5,1fr);gap:8px;margin:18px 0}.grid button,.topic{padding:24px 4px;border-radius:14px;display:grid;place-items:center}.grid button{font-size:clamp(15px,2.4vw,32px);color:#ffda87;background:linear-gradient(145deg,#254967,#193450)}.topic{background:#13434c;text-align:center;font-weight:bold}.topic::first-letter{text-transform:uppercase}article{text-align:center;overflow-wrap:anywhere}img{display:block;max-width:100%;max-height:42vh;margin:14px auto;border-radius:15px}.score{padding:11px 16px;border-radius:14px;background:#ffffff0f;overflow-wrap:anywhere}.buzz{width:100%;height:19vh;font-size:32px;font-weight:900}.bar{margin:14px 0;justify-content:center}input{width:160px}details{margin:16px 0;cursor:pointer}#msg{color:#ffbe9f}#timer{font-size:24px;color:#80ebd2}hr{border:0;border-top:1px solid #ffffff29;margin:20px 0}
 @media(max-width:650px){.grid{grid-template-columns:repeat(5,1fr);gap:5px}.topic{grid-column:1/-1;padding:6px}.grid button{padding:12px 0}body{font-size:15px}button{padding:12px}header{margin:10px 0}.home{margin:2vh auto}}
-</style><main><header><b>✳ ПОЛНОЧЬ</b><span id="status">Онлайн · версия 3</span></header><div id="msg" role="alert"></div><div id="app"></div></main>
+</style><main><header><b>✳ ПОЛНОЧЬ</b><span id="status">Онлайн · версия 4</span></header><div id="msg" role="alert"></div><div id="app"></div></main>
 <script>/*The MIT License (MIT)
 =====================
 
@@ -54,7 +54,7 @@ queue=queue.then(async()=>{
 if(client!==bus||!ready)return
 const iv=crypto.getRandomValues(new Uint8Array(12)),body=enc.encode(JSON.stringify({from:uid,to,data,time:Date.now(),session}))
 const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},secret,body))
-client.publish(topic+to,new Uint8Array([...iv,...cipher]),{qos:0,retain:false})
+client.publish(topic+to,new Uint8Array([...iv,...cipher]),{qos:1,retain:false})
 }).catch(()=>error('Ошибка отправки. Обновите страницу.'))
 }
 async function setup(){
@@ -68,7 +68,7 @@ else session=randomID()
 let client=bus=mqtt.connect(servers[Number(room[0])%2],{clientId:'ny'+randomID().slice(0,19),timerVariant:'native',keepalive:20,reconnectPeriod:2500,connectTimeout:9000,clean:true})
 client.on('error',()=>error('Сервер недоступен. Ведущая может создать комнату на другом сервере.'))
 client.on('close',()=>{if(bus!==client)return;ready=online=false;if(host)render();error('Нет связи. Повторяем подключение. Если не поможет, выберите другой сервер на компьютере.')})
-client.on('connect',()=>client.subscribe(topic+uid,{qos:0},(err,grants)=>{
+client.on('connect',()=>client.subscribe(topic+uid,{qos:1},(err,grants)=>{
 if(bus!==client)return
 if(err||!grants?.length||grants[0].qos>2)return error('Сервер отклонил подключение. Выберите другой сервер.')
 ready=true;last=Date.now()
@@ -83,6 +83,7 @@ let d=m.data
 if(host){
 if(!/^[a-f0-9]{24}$/.test(m.from))return
 let i=s.players.findIndex(x=>x.id===m.from)
+if(d.hello&&i>=0&&links.has(i)){let c=links.get(i);c.last=Date.now();pushState(i,c);return}
 if(d.hello){
 let name=String(d.hello).trim().slice(0,22)
 if(!name)return
@@ -96,27 +97,31 @@ sync();return
 }
 if(i<0||!links.has(i)||m.session!==session)return
 links.get(i).last=Date.now()
-if(d.ping)return transmit(m.from,{pong:s.rev})
+if(d.ack!=null){if(d.ack===serial)links.get(i).ack=d.ack;return}
+if(d.ping){if(d.seq!==serial)return pushState(i,links.get(i));return transmit(m.from,{pong:s.rev})}
 if(d.rev===s.rev)receive(i,d)
 }else if(m.from==='host'){
 last=Date.now()
 if(d.fail){ready=false;bus=null;client.end(true);error(d.fail);return}
 if(d.pong!=null){if(m.session!==session||d.pong!==s.rev)transmit('host',{hello:pendingName});return}
 if(!d.s)return
+if(m.session===session&&d.seq<applied)return
+if(m.session===session&&d.seq===applied){error('');transmit('host',{ack:applied});return}
 session=m.session;error('');let old=s.phase;s=d.s;me=d.me
 if(s.end)s.end=Date.now()+d.left
-if(old==='write'&&s.phase==='write'&&!s.sent&&$('entry'))return
-render()
+if(!(old==='write'&&s.phase==='write'&&!s.sent&&$('entry')))render()
+applied=d.seq
+transmit('host',{ack:applied})
 }
-}).catch(()=>{})
+}).catch(e=>{if(e.name!=='OperationError')error('Не удалось обновить экран. Нажмите «Синхронизировать».')})
 })
 }
 setInterval(()=>{
 if(!ready)return
 if(host){for(let [i,c] of links)if(Date.now()-c.last>24000){links.delete(i);sync()}}
 else if(me==null||Date.now()-last>12000){if(Date.now()-last>12000)error('Ведущая не отвечает. Проверьте код комнаты и подключение.');transmit('host',{hello:pendingName})}
-else transmit('host',{ping:true})
-},5000)
+else transmit('host',{ping:true,seq:applied})
+},3000)
 function start(resume,local=false){
 if(!local&&!network())return
 selected=Number($('relay')?.value||0)
@@ -135,9 +140,23 @@ error('Подключаемся…');setup().catch(e=>error('Ошибка под
 function send(m){if(ready)transmit('host',{...m,rev:s.rev});else error('Нет связи. Подождите подключения.')}
 
 
+let serial=0,applied=-1
+function pushState(i,c){
+ c.send({seq:serial,s:{...s,players:s.players.map(({name,score})=>({name,score})),bet:bets[i],sent:i in answers},me:i,left:Math.max(0,s.end-Date.now())})
+}
+function refreshGame(){
+ if(!ready){error('Восстанавливаем соединение…');bus?.reconnect();return}
+ if(host){for(let [i,c] of links)pushState(i,c)}
+ else{error('Запрашиваем вопрос…');transmit('host',{pull:true,hello:pendingName})}
+}
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden&&bus&&me!=null)refreshGame()})
+setInterval(()=>{
+ if(host&&ready)for(let [i,c] of links)if(c.ack!==serial)pushState(i,c)
+},1500)
 function sync(){
+serial++
 if(room)try{localStorage.setItem(key,JSON.stringify({s,bets,answers,marked}))}catch{error('Сохранение недоступно. Не закрывайте страницу.')}
-for(let [i,c] of links)if(c.open)c.send({s:{...s,players:s.players.map(({name,score})=>({name,score})),bet:bets[i],sent:i in answers},me:i,left:Math.max(0,s.end-Date.now())})
+for(let [i,c] of links)if(c.open)pushState(i,c)
 render()
 }
 function phase(p){if((p==='write'||p==='check')&&s.players.some((_,i)=>!(i in (p==='write'?bets:answers)))&&!confirm('Не все игроки отправили данные. Продолжить без них?'))return;s.phase=p;s.rev++;s.end=0;sync()}
@@ -164,6 +183,7 @@ setInterval(()=>{if(s.phase==='open'){let left=Math.max(0,Math.ceil((s.end-Date.
 function render(){
 let p=s.phase,q=D[s.id],P=s.players,n=i=>esc(P[i]?.name),h='',H=(...args)=>host?B(...args):'',final=s.r===3
 $('status').innerHTML=host?(room?(online?'Комната <b>'+room+'</b> '+B('Скопировать ссылку','copyLink()'):'Подключение…'):'Репетиция'):'Комната '+room+' · '+n(me)
+if(room)$('status').innerHTML+=' '+B('Синхронизировать','refreshGame()')
 let scores='<div class="row">'+P.map((x,i)=>'<span class="score">'+(host&&room?(links.has(i)?'🟢 ':'⚪ '):'')+n(i)+'　<b>'+x.score+'</b> '+(host&&!final?B('✎','edit('+i+')'):'')+'</span>').join('')+'</div>'
 if(p==='lobby')h='<div class="home"><div class="sky">✦ ❄ ✦</div><h1>'+(room?room:'Репетиция')+'</h1><p>'+(host?'Пригласите игроков по ссылке или коду комнаты.':'Вы в игре. Ждём начала!')+'</p>'+H('Начать первый раунд','board()','go',!P.length||room&&!online)+'</div>'
 else if(p==='board'){
